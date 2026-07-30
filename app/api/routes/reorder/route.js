@@ -8,6 +8,6 @@ export async function POST(request) {
   if (body.type === "branches") {
     return NextResponse.json(await reorderRouteBranches(body.routeId, body.branches));
   }
-  await reorderRoutes(body.date, body.orderedIds || []);
+  await reorderRoutes(body.date, body.warehouse, body.orderedIds || []);
   return NextResponse.json({ ok: true });
 }

@@ -1,7 +1,7 @@
 import "./globals.css";
 
 export const metadata = {
-  title: "Lịch Xe Cao Lãnh",
+  title: "Lịch Xe Kho Cao Lãnh & Bình Dương",
   description: "Sắp xếp tuyến xe nội bộ"
 };
 

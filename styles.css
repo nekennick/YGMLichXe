@@ -299,11 +299,20 @@ textarea:focus {
   padding: 2px 0 24px;
 }
 
+.warehouse-board {
+  display: grid;
+  gap: 18px;
+}
+
 .route-table-panel {
   border: 1px solid rgba(221, 212, 195, 0.92);
   border-radius: 8px;
   background: rgba(255, 250, 241, 0.94);
   overflow: hidden;
+}
+
+.warehouse-panel {
+  scroll-margin-top: 100px;
 }
 
 .route-table-header {
@@ -314,6 +323,53 @@ textarea:focus {
   padding: 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+}
+
+.warehouse-table-header {
+  align-items: end;
+}
+
+.warehouse-heading {
+  display: grid;
+  min-width: 0;
+  margin-right: auto;
+  padding-left: 12px;
+  border-left: 4px solid var(--primary);
+}
+
+.kho-binh-duong .warehouse-heading {
+  border-left-color: var(--accent);
+}
+
+.warehouse-heading small {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.warehouse-vehicle-filter {
+  display: grid;
+  flex: 0 1 248px;
+  gap: 5px;
+  min-width: min(100%, 190px);
+}
+
+.warehouse-vehicle-filter span {
+  color: var(--muted);
+  font-size: 0.74rem;
+  font-weight: 800;
+}
+
+.warehouse-vehicle-filter select {
+  min-height: 38px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  font-size: 0.9rem;
+}
+
+.warehouse-table-header .capture-button {
+  margin-left: 0;
 }
 
 .capture-button {
@@ -1202,6 +1258,20 @@ body.is-pointer-dragging {
     padding: 10px;
   }
 
+  .warehouse-table-header {
+    align-items: flex-start;
+  }
+
+  .warehouse-heading {
+    flex: 1 1 calc(100% - 92px);
+  }
+
+  .warehouse-vehicle-filter {
+    order: 3;
+    width: 100%;
+    flex-basis: 100%;
+  }
+
   .route-table-header h2 {
     font-size: 1.08rem;
     line-height: 1.15;
@@ -1218,6 +1288,10 @@ body.is-pointer-dragging {
     min-height: 40px;
     margin-left: 0;
     font-size: 0.82rem;
+  }
+
+  .warehouse-table-header .capture-button {
+    order: 4;
   }
 
   .route-row {
@@ -1283,7 +1357,7 @@ body.is-pointer-dragging {
   }
 
   .control-strip {
-    grid-template-columns: minmax(260px, 0.8fr) minmax(260px, 1.2fr) minmax(160px, 0.5fr) minmax(160px, 0.5fr);
+    grid-template-columns: minmax(260px, 0.8fr) minmax(260px, 1.3fr) minmax(180px, 0.6fr);
     align-items: end;
   }
 
@@ -1299,6 +1373,10 @@ body.is-pointer-dragging {
 
   .form-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .route-form-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .sheet-actions {

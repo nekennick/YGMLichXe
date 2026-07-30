@@ -2,11 +2,29 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseManyNames, toTitleCase, normalizeText } from "@/lib/text";
+import { DEFAULT_WAREHOUSE_ID, getWarehouse, isWarehouseId, WAREHOUSES } from "@/lib/warehouses";
 
-const CATALOG_CACHE_KEY = "lich-xe-catalog-v1";
+const CATALOG_CACHE_KEY = "lich-xe-catalog-v2";
 
 function today() {
   return formatDateInput(new Date());
+}
+
+function normalizeVehicle(vehicle) {
+  const name = String(typeof vehicle === "string" ? vehicle : vehicle?.name || "").trim();
+  if (!name) return null;
+  const warehouse = typeof vehicle === "object" && isWarehouseId(vehicle?.warehouse)
+    ? vehicle.warehouse
+    : DEFAULT_WAREHOUSE_ID;
+  return { name, warehouse };
+}
+
+function normalizeVehicles(vehicles) {
+  return (Array.isArray(vehicles) ? vehicles : []).map(normalizeVehicle).filter(Boolean);
+}
+
+function getVehiclesForWarehouse(vehicles, warehouseId) {
+  return vehicles.filter((vehicle) => vehicle.warehouse === warehouseId);
 }
 
 function readCatalogCache() {
@@ -18,7 +36,7 @@ function readCatalogCache() {
     return {
       branches: Array.isArray(data.branches) ? data.branches : [],
       drivers: Array.isArray(data.drivers) ? data.drivers : [],
-      vehicles: Array.isArray(data.vehicles) ? data.vehicles : []
+      vehicles: normalizeVehicles(data.vehicles)
     };
   } catch {
     return null;
@@ -50,7 +68,7 @@ export default function HomePage() {
   const [vehicles, setVehicles] = useState([]);
   const [routes, setRoutes] = useState([]);
   const [search, setSearch] = useState("");
-  const [vehicleFilter, setVehicleFilter] = useState("");
+  const [vehicleFilters, setVehicleFilters] = useState({});
   const [driverFilter, setDriverFilter] = useState("");
   const [editingRoute, setEditingRoute] = useState(null);
   const [routeForm, setRouteForm] = useState(null);
@@ -62,7 +80,7 @@ export default function HomePage() {
   const [newBranchName, setNewBranchName] = useState("");
   const [drag, setDrag] = useState(null);
   const [dropPreview, setDropPreview] = useState(null);
-  const [isCapturing, setIsCapturing] = useState(false);
+  const [capturingWarehouse, setCapturingWarehouse] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [managerBusy, setManagerBusy] = useState("");
   const [renamingBranch, setRenamingBranch] = useState(null);
@@ -116,7 +134,8 @@ export default function HomePage() {
       if (drag.type === "route") {
         const row = element.closest("[data-route-id]");
         const targetId = row?.dataset.routeId;
-        if (!row || !targetId || targetId === drag.sourceId) {
+        const targetWarehouse = row?.dataset.warehouseId;
+        if (!row || !targetId || targetId === drag.sourceId || targetWarehouse !== drag.warehouse) {
           setDropPreview(null);
           return;
         }
@@ -151,7 +170,7 @@ export default function HomePage() {
       event.preventDefault();
       const preview = dropPreviewRef.current;
       if (drag.type === "route" && preview?.type === "route") {
-        reorderRoutes(drag.sourceId, preview.targetId, preview.position);
+        reorderRoutes(drag.warehouse, drag.sourceId, preview.targetId, preview.position);
       }
       if (drag.type === "branch" && preview?.type === "branch") {
         const route = routes.find((item) => item.id === drag.routeId);
@@ -183,7 +202,7 @@ export default function HomePage() {
       if (requestId !== catalogLoadSeqRef.current) return null;
       setBranches(Array.isArray(data.branches) ? data.branches : []);
       setDrivers(Array.isArray(data.drivers) ? data.drivers : []);
-      setVehicles(Array.isArray(data.vehicles) ? data.vehicles : []);
+      setVehicles(normalizeVehicles(data.vehicles));
       return data;
     } catch (error) {
       if (requestId === catalogLoadSeqRef.current) console.error(error);
@@ -198,7 +217,12 @@ export default function HomePage() {
       if (!response.ok) throw new Error(`Load routes failed: ${response.status}`);
       const data = await response.json();
       if (requestId !== routeLoadSeqRef.current) return null;
-      setRoutes(Array.isArray(data) ? data : []);
+      setRoutes(
+        (Array.isArray(data) ? data : []).map((route) => ({
+          ...route,
+          warehouse: isWarehouseId(route.warehouse) ? route.warehouse : DEFAULT_WAREHOUSE_ID
+        }))
+      );
       return data;
     } catch (error) {
       if (requestId === routeLoadSeqRef.current) console.error(error);
@@ -212,24 +236,34 @@ export default function HomePage() {
     noticeTimerRef.current = window.setTimeout(() => setNotice(""), 2400);
   }
 
-  const filteredRoutes = useMemo(() => {
+  const routesByWarehouse = useMemo(() => {
     const query = normalizeText(search);
-    return routes.filter((route) => {
-      if (vehicleFilter && route.vehicleId !== vehicleFilter) return false;
-      if (driverFilter && !route.driverIds.includes(driverFilter)) return false;
-      if (!query) return true;
-      return normalizeText([route.title, route.vehicleId, route.branches.join(" "), route.driverIds.join(" ")].join(" ")).includes(query);
-    });
-  }, [routes, search, vehicleFilter, driverFilter]);
+    return Object.fromEntries(
+      WAREHOUSES.map((warehouse) => [
+        warehouse.id,
+        routes
+          .filter((route) => {
+            if (route.warehouse !== warehouse.id) return false;
+            if (vehicleFilters[warehouse.id] && route.vehicleId !== vehicleFilters[warehouse.id]) return false;
+            if (driverFilter && !route.driverIds.includes(driverFilter)) return false;
+            if (!query) return true;
+            return normalizeText([route.title, route.vehicleId, route.branches.join(" "), route.driverIds.join(" ")].join(" ")).includes(query);
+          })
+          .sort((first, second) => Number(first.sortOrder || 0) - Number(second.sortOrder || 0))
+      ])
+    );
+  }, [routes, search, vehicleFilters, driverFilter]);
 
-  function openNewRoute() {
+  function openNewRoute(warehouseId = DEFAULT_WAREHOUSE_ID) {
+    const warehouseVehicles = getVehiclesForWarehouse(vehicles, warehouseId);
     setEditingRoute(null);
     setRouteForm({
       id: "",
       date,
+      warehouse: warehouseId,
       branches: [],
       driverIds: [],
-      vehicleId: vehicles[0] || ""
+      vehicleId: warehouseVehicles[0]?.name || ""
     });
     setBranchInput("");
   }
@@ -239,6 +273,7 @@ export default function HomePage() {
     setRouteForm({
       id: route.id,
       date: route.date,
+      warehouse: isWarehouseId(route.warehouse) ? route.warehouse : DEFAULT_WAREHOUSE_ID,
       branches: [...route.branches],
       driverIds: [...route.driverIds],
       vehicleId: route.vehicleId
@@ -471,19 +506,22 @@ export default function HomePage() {
     }
   }
 
-  async function reorderRoutes(sourceId, targetId, position) {
-    const ordered = [...routes];
+  async function reorderRoutes(warehouse, sourceId, targetId, position) {
+    const ordered = routes
+      .filter((route) => route.warehouse === warehouse)
+      .sort((first, second) => Number(first.sortOrder || 0) - Number(second.sortOrder || 0));
     const sourceIndex = ordered.findIndex((route) => route.id === sourceId);
     const targetIndex = ordered.findIndex((route) => route.id === targetId);
     if (sourceIndex < 0 || targetIndex < 0 || sourceIndex === targetIndex) return;
     const [source] = ordered.splice(sourceIndex, 1);
     const adjusted = sourceIndex < targetIndex ? targetIndex - 1 : targetIndex;
     ordered.splice(adjusted + (position === "after" ? 1 : 0), 0, source);
-    setRoutes(ordered);
+    const nextOrder = new Map(ordered.map((route, index) => [route.id, { ...route, sortOrder: Date.now() + index }]));
+    setRoutes((items) => items.map((route) => nextOrder.get(route.id) || route));
     await fetch("/api/routes/reorder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ date, orderedIds: ordered.map((route) => route.id) })
+      body: JSON.stringify({ date, warehouse, orderedIds: ordered.map((route) => route.id) })
     });
   }
 
@@ -501,24 +539,25 @@ export default function HomePage() {
     await loadRoutes();
   }
 
-  async function captureScheduleImage() {
-    if (!filteredRoutes.length || isCapturing) return;
-    setIsCapturing(true);
+  async function captureScheduleImage(warehouse, warehouseRoutes) {
+    if (!warehouseRoutes.length || capturingWarehouse) return;
+    setCapturingWarehouse(warehouse.id);
     try {
       await document.fonts?.ready;
       const blob = await createScheduleImageBlob({
-        routes: filteredRoutes,
+        routes: warehouseRoutes,
         dateLabel: formatDisplayDate(date),
-        routeCount: filteredRoutes.length
+        routeCount: warehouseRoutes.length,
+        warehouseName: warehouse.name
       });
-      const fileName = `lich-xe-${date}.png`;
+      const fileName = `lich-xe-${warehouse.slug}-${date}.png`;
       const file = new File([blob], fileName, { type: "image/png" });
 
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({
           files: [file],
-          title: "Lich xe",
-          text: `Lich xe ${formatDisplayDate(date)}`
+          title: `Lịch xe ${warehouse.name}`,
+          text: `${warehouse.name} - ${formatDisplayDate(date)}`
         });
         return;
       }
@@ -534,11 +573,13 @@ export default function HomePage() {
     } catch (error) {
       if (error?.name !== "AbortError") alert("Khong tao duoc anh lich xe.");
     } finally {
-      setIsCapturing(false);
+      setCapturingWarehouse("");
     }
   }
 
   const catalogBranches = branches.filter((branch) => !catalogSearch || normalizeText(branch).includes(normalizeText(catalogSearch)));
+  const selectedRouteWarehouse = routeForm ? getWarehouse(routeForm.warehouse) : WAREHOUSES[0];
+  const routeFormVehicles = routeForm ? getVehiclesForWarehouse(vehicles, selectedRouteWarehouse.id) : [];
 
   return (
     <div className="app-shell">
@@ -549,7 +590,7 @@ export default function HomePage() {
             <TruckIcon />
           </span>
           <div>
-            <p>Tổng kho Cao Lãnh</p>
+            <p>Lịch xe kho Yagami</p>
             <h1>Lịch xe</h1>
           </div>
         </div>
@@ -581,15 +622,6 @@ export default function HomePage() {
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Chi nhánh, tài xế, xe..." />
         </label>
         <label>
-          <span>Xe</span>
-          <select value={vehicleFilter} onChange={(event) => setVehicleFilter(event.target.value)}>
-            <option value="">Tất cả xe</option>
-            {vehicles.map((vehicle) => (
-              <option key={vehicle} value={vehicle}>{vehicle}</option>
-            ))}
-          </select>
-        </label>
-        <label>
           <span>Tài xế</span>
           <select value={driverFilter} onChange={(event) => setDriverFilter(event.target.value)}>
             <option value="">Tất cả tài xế</option>
@@ -600,39 +632,65 @@ export default function HomePage() {
         </label>
       </section>
 
-      <main className="board route-board" aria-label="Danh sách tuyến xe theo ngày">
-        <section className="route-table-panel">
-          <header className="route-table-header">
-            <div>
-              <p className="eyebrow">Lịch tuyến</p>
-              <h2>{formatDisplayDate(date)}</h2>
-            </div>
-            <button type="button" className="capture-button" onClick={captureScheduleImage} disabled={!filteredRoutes.length || isCapturing}>
-              <CameraIcon />
-              {isCapturing ? "Đang chụp" : "Chụp ảnh"}
-            </button>
-            <span>{filteredRoutes.length} tuyến</span>
-          </header>
-          <div className="route-table" role="table" aria-label="Tuyến xe">
-            <div className="route-table-head" role="row">
-              <span>Tuyến</span>
-              <span>Chi nhánh</span>
-              <span>Tài xế</span>
-              <span>Xe</span>
-            </div>
-            {filteredRoutes.length ? filteredRoutes.map((route, index) => (
-              <RouteRow
-                key={route.id}
-                index={index}
-                route={route}
-                onEdit={() => openEditRoute(route)}
-                drag={drag}
-                setDrag={setDrag}
-                dropPreview={dropPreview}
-              />
-            )) : <div className="empty-column">Ngày này chưa có tuyến.</div>}
-          </div>
-        </section>
+      <main className="board warehouse-board" aria-label="Danh sách tuyến xe theo ngày">
+        {WAREHOUSES.map((warehouse) => {
+          const warehouseRoutes = routesByWarehouse[warehouse.id] || [];
+          const warehouseVehicles = getVehiclesForWarehouse(vehicles, warehouse.id);
+          const isCapturingThisWarehouse = capturingWarehouse === warehouse.id;
+
+          return (
+            <section className={`route-table-panel warehouse-panel ${warehouse.slug}`} key={warehouse.id} aria-labelledby={`warehouse-${warehouse.id}`}>
+              <header className="route-table-header warehouse-table-header">
+                <div className="warehouse-heading">
+                  <p className="eyebrow">Lịch xe</p>
+                  <h2 id={`warehouse-${warehouse.id}`}>{warehouse.name}</h2>
+                  <small>{formatDisplayDate(date)}</small>
+                </div>
+                <label className="warehouse-vehicle-filter">
+                  <span>Xe {warehouse.name}</span>
+                  <select
+                    value={vehicleFilters[warehouse.id] || ""}
+                    onChange={(event) => setVehicleFilters((filters) => ({ ...filters, [warehouse.id]: event.target.value }))}
+                  >
+                    <option value="">Tất cả xe</option>
+                    <optgroup label={warehouse.name}>
+                      {warehouseVehicles.map((vehicle) => <option key={vehicle.name} value={vehicle.name}>{vehicle.name}</option>)}
+                    </optgroup>
+                  </select>
+                </label>
+                <button
+                  type="button"
+                  className="capture-button"
+                  onClick={() => captureScheduleImage(warehouse, warehouseRoutes)}
+                  disabled={!warehouseRoutes.length || Boolean(capturingWarehouse)}
+                >
+                  <CameraIcon />
+                  {isCapturingThisWarehouse ? "Đang chụp" : "Chụp ảnh"}
+                </button>
+                <span>{warehouseRoutes.length} tuyến</span>
+              </header>
+              <div className="route-table" role="table" aria-label={`Tuyến xe ${warehouse.name}`}>
+                <div className="route-table-head" role="row">
+                  <span>Tuyến</span>
+                  <span>Chi nhánh</span>
+                  <span>Tài xế</span>
+                  <span>Xe</span>
+                </div>
+                {warehouseRoutes.length ? warehouseRoutes.map((route, index) => (
+                  <RouteRow
+                    key={route.id}
+                    index={index}
+                    route={route}
+                    onEdit={() => openEditRoute(route)}
+                    drag={drag}
+                    setDrag={setDrag}
+                    dropPreview={dropPreview}
+                  />
+                )) : <div className="empty-column">Ngày này chưa có tuyến tại {warehouse.name}.</div>}
+              </div>
+            </section>
+          );
+        })}
       </main>
 
       {routeForm && (
@@ -646,16 +704,31 @@ export default function HomePage() {
                 </div>
                 <button type="button" className="icon-button" onClick={() => setRouteForm(null)}><CloseIcon /></button>
               </div>
-              <div className="form-grid">
+              <div className="form-grid route-form-grid">
+                <label>
+                  <span>Kho</span>
+                  <select
+                    value={routeForm.warehouse}
+                    onChange={(event) => {
+                      const warehouse = getWarehouse(event.target.value);
+                      const warehouseVehicles = getVehiclesForWarehouse(vehicles, warehouse.id);
+                      setRouteForm({ ...routeForm, warehouse: warehouse.id, vehicleId: warehouseVehicles[0]?.name || "" });
+                    }}
+                  >
+                    {WAREHOUSES.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}
+                  </select>
+                </label>
                 <label>
                   <span>Ngày</span>
                   <input type="date" required value={routeForm.date} onChange={(event) => setRouteForm({ ...routeForm, date: event.target.value })} />
                 </label>
                 <label>
-                  <span>Xe</span>
+                  <span>Xe {selectedRouteWarehouse.name}</span>
                   <select required value={routeForm.vehicleId} onChange={(event) => setRouteForm({ ...routeForm, vehicleId: event.target.value })}>
-                    <option value="">Chọn xe</option>
-                    {vehicles.map((vehicle) => <option key={vehicle} value={vehicle}>{vehicle}</option>)}
+                    <option value="">{routeFormVehicles.length ? "Chọn xe" : `Chưa có xe cho ${selectedRouteWarehouse.name}`}</option>
+                    <optgroup label={selectedRouteWarehouse.name}>
+                      {routeFormVehicles.map((vehicle) => <option key={vehicle.name} value={vehicle.name}>{vehicle.name}</option>)}
+                    </optgroup>
                   </select>
                 </label>
               </div>
@@ -819,6 +892,7 @@ function RouteRow({ route, index, onEdit, drag, setDrag, dropPreview }) {
     <div
       className={`route-row ${previewClass(route.id)} ${drag?.type === "route" && drag.sourceId === route.id ? "is-dragging" : ""}`}
       data-route-id={route.id}
+      data-warehouse-id={route.warehouse}
       role="row"
       onClick={onEdit}
     >
@@ -830,7 +904,7 @@ function RouteRow({ route, index, onEdit, drag, setDrag, dropPreview }) {
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
-            setDrag({ type: "route", sourceId: route.id });
+            setDrag({ type: "route", sourceId: route.id, warehouse: route.warehouse });
           }}
         >
           <ListIcon />
@@ -907,6 +981,7 @@ function buildRouteFromForm(form, fallbackSortOrder) {
   return {
     id: form.id || createClientId(),
     date: form.date,
+    warehouse: isWarehouseId(form.warehouse) ? form.warehouse : DEFAULT_WAREHOUSE_ID,
     title: branches.join(" - ") || "Tuyến mới",
     vehicle: vehicleId,
     sortOrder: Number(form.sortOrder || fallbackSortOrder || Date.now()),
@@ -960,7 +1035,7 @@ function formatDisplayDate(value) {
   }).format(new Date(`${value}T00:00:00`));
 }
 
-function createScheduleImageBlob({ routes, dateLabel, routeCount }) {
+function createScheduleImageBlob({ routes, dateLabel, routeCount, warehouseName }) {
   const width = 1200;
   const margin = 48;
   const contentWidth = width - margin * 2;
@@ -1022,7 +1097,7 @@ function createScheduleImageBlob({ routes, dateLabel, routeCount }) {
   ctx.fillRect(margin + 1, margin + 1, contentWidth - 2, headerHeight - 1);
   ctx.fillStyle = palette.muted;
   ctx.font = "800 24px Inter, system-ui, sans-serif";
-  ctx.fillText("LỊCH TUYẾN", margin + 32, margin + 48);
+  ctx.fillText(`LỊCH XE ${String(warehouseName || "").toLocaleUpperCase("vi")}`, margin + 32, margin + 48);
   ctx.fillStyle = palette.ink;
   ctx.font = "900 42px Inter, system-ui, sans-serif";
   ctx.fillText(capitalizeFirst(dateLabel), margin + 32, margin + 102);

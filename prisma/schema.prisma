@@ -25,9 +25,11 @@ model Driver {
 }
 
 model Vehicle {
-  id   Int    @id @default(autoincrement())
-  name String @unique
+  id        Int    @id @default(autoincrement())
+  name      String @unique
+  warehouse String @default("CAO_LANH")
 
+  @@index([warehouse])
   @@map("vehicles")
   @@schema("lich_xe")
 }
@@ -37,13 +39,14 @@ model Route {
   date      String
   title     String
   vehicle   String
+  warehouse String        @default("CAO_LANH")
   sortOrder BigInt        @map("sort_order")
   createdAt DateTime      @default(now()) @map("created_at")
   updatedAt DateTime      @updatedAt @map("updated_at")
   branches  RouteBranch[]
   drivers   RouteDriver[]
 
-  @@index([date, sortOrder])
+  @@index([warehouse, date, sortOrder])
   @@map("routes")
   @@schema("lich_xe")
 }
