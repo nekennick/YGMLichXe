@@ -255,12 +255,13 @@ export default function HomePage() {
   }, [routes, search, vehicleFilters, driverFilter]);
 
   function openNewRoute(warehouseId = DEFAULT_WAREHOUSE_ID) {
-    const warehouseVehicles = getVehiclesForWarehouse(vehicles, warehouseId);
+    const selectedWarehouseId = isWarehouseId(warehouseId) ? warehouseId : DEFAULT_WAREHOUSE_ID;
+    const warehouseVehicles = getVehiclesForWarehouse(vehicles, selectedWarehouseId);
     setEditingRoute(null);
     setRouteForm({
       id: "",
       date,
-      warehouse: warehouseId,
+      warehouse: selectedWarehouseId,
       branches: [],
       driverIds: [],
       vehicleId: warehouseVehicles[0]?.name || ""
@@ -598,7 +599,7 @@ export default function HomePage() {
           <button className="icon-button" title="Quản lý chi nhánh" onClick={() => setBranchManagerOpen(true)}>
             <ListIcon />
           </button>
-          <button className="primary-button" onClick={openNewRoute}>
+          <button className="primary-button" onClick={() => openNewRoute()}>
             <PlusIcon /> Thêm tuyến
           </button>
         </div>
