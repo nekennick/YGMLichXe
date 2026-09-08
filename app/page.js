@@ -78,6 +78,9 @@ export default function HomePage() {
   const [branchManagerOpen, setBranchManagerOpen] = useState(false);
   const [catalogSearch, setCatalogSearch] = useState("");
   const [newBranchName, setNewBranchName] = useState("");
+  const [newDriverName, setNewDriverName] = useState("");
+  const [newVehicleName, setNewVehicleName] = useState("");
+  const [newVehicleWarehouse, setNewVehicleWarehouse] = useState(DEFAULT_WAREHOUSE_ID);
   const [drag, setDrag] = useState(null);
   const [dropPreview, setDropPreview] = useState(null);
   const [capturingWarehouse, setCapturingWarehouse] = useState("");
@@ -507,6 +510,117 @@ export default function HomePage() {
     }
   }
 
+  async function addDriversToCatalog() {
+    if (!newDriverName.trim() || managerBusy) return;
+    setManagerBusy("add-driver");
+    try {
+      const response = await fetch("/api/drivers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ names: newDriverName })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không thêm được tài xế."));
+      setNewDriverName("");
+      await loadCatalog();
+      showNotice("Đã thêm tài xế");
+    } catch (error) {
+      alert(error.message || "Không thêm được tài xế.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function renameDriverInCatalog(oldName, input) {
+    const name = toTitleCase(input.value);
+    if (!name || managerBusy) return;
+    if (name === oldName) return showNotice("Tên tài xế chưa thay đổi");
+    setManagerBusy(`rename-driver:${oldName}`);
+    try {
+      const response = await fetch("/api/drivers", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldName, name })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không lưu được tài xế."));
+      await Promise.all([loadCatalog(), loadRoutes()]);
+      showNotice("Đã lưu tài xế");
+    } catch (error) {
+      alert(error.message || "Không lưu được tài xế.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function deleteDriverFromCatalog(name) {
+    if (managerBusy || !confirm(`Xóa "${name}" khỏi danh mục tài xế? Lịch xe cũ vẫn được giữ nguyên.`)) return;
+    setManagerBusy(`delete-driver:${name}`);
+    try {
+      const response = await fetch(`/api/drivers?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không xóa được tài xế."));
+      await loadCatalog();
+      showNotice("Đã xóa tài xế");
+    } catch (error) {
+      alert(error.message || "Không xóa được tài xế.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function addVehicleToCatalog() {
+    if (!newVehicleName.trim() || managerBusy) return;
+    setManagerBusy("add-vehicle");
+    try {
+      const response = await fetch("/api/vehicles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newVehicleName, warehouse: newVehicleWarehouse })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không thêm được xe."));
+      setNewVehicleName("");
+      await loadCatalog();
+      showNotice("Đã thêm xe");
+    } catch (error) {
+      alert(error.message || "Không thêm được xe.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function renameVehicleInCatalog(oldName, input, warehouse) {
+    const name = String(input.value || "").trim().toLocaleUpperCase("vi");
+    if (!name || managerBusy) return;
+    setManagerBusy(`rename-vehicle:${oldName}`);
+    try {
+      const response = await fetch("/api/vehicles", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldName, name, warehouse })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không lưu được xe."));
+      await Promise.all([loadCatalog(), loadRoutes()]);
+      showNotice("Đã lưu xe");
+    } catch (error) {
+      alert(error.message || "Không lưu được xe.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function deleteVehicleFromCatalog(name) {
+    if (managerBusy || !confirm(`Xóa "${name}" khỏi danh mục xe? Lịch xe cũ vẫn được giữ nguyên.`)) return;
+    setManagerBusy(`delete-vehicle:${name}`);
+    try {
+      const response = await fetch(`/api/vehicles?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không xóa được xe."));
+      await loadCatalog();
+      showNotice("Đã xóa xe");
+    } catch (error) {
+      alert(error.message || "Không xóa được xe.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
   async function reorderRoutes(warehouse, sourceId, targetId, position) {
     const ordered = routes
       .filter((route) => route.warehouse === warehouse)
@@ -579,6 +693,8 @@ export default function HomePage() {
   }
 
   const catalogBranches = branches.filter((branch) => !catalogSearch || normalizeText(branch).includes(normalizeText(catalogSearch)));
+  const catalogDrivers = drivers.filter((driver) => !catalogSearch || normalizeText(driver).includes(normalizeText(catalogSearch)));
+  const catalogVehicles = vehicles.filter((vehicle) => !catalogSearch || normalizeText(`${vehicle.name} ${getWarehouse(vehicle.warehouse).name}`).includes(normalizeText(catalogSearch)));
   const selectedRouteWarehouse = routeForm ? getWarehouse(routeForm.warehouse) : WAREHOUSES[0];
   const routeFormVehicles = routeForm ? getVehiclesForWarehouse(vehicles, selectedRouteWarehouse.id) : [];
 
@@ -596,7 +712,7 @@ export default function HomePage() {
           </div>
         </div>
         <div className="top-actions">
-          <button className="icon-button" title="Quản lý chi nhánh" onClick={() => setBranchManagerOpen(true)}>
+          <button className="icon-button" title="Quản lý danh mục" onClick={() => setBranchManagerOpen(true)}>
             <ListIcon />
           </button>
           <button className="primary-button" onClick={() => openNewRoute()}>
@@ -834,7 +950,7 @@ export default function HomePage() {
             <div className="sheet-header">
               <div>
                 <p className="eyebrow">Danh mục</p>
-                <h2>Quản lý chi nhánh</h2>
+                <h2>Quản lý danh mục</h2>
               </div>
               <button className="icon-button" onClick={() => setBranchManagerOpen(false)}><CloseIcon /></button>
             </div>
@@ -874,6 +990,51 @@ export default function HomePage() {
                 );
               })}
             </div>
+            <section className="catalog-manager-section">
+              <h3>Tài xế</h3>
+              <div className="manager-add">
+                <label>
+                  <span>Thêm tài xế</span>
+                  <input value={newDriverName} disabled={Boolean(managerBusy)} onChange={(event) => setNewDriverName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && addDriversToCatalog()} placeholder="Nhập tên tài xế" />
+                </label>
+                <button className="primary-button" onClick={addDriversToCatalog} disabled={Boolean(managerBusy)}>{managerBusy === "add-driver" ? "Đang thêm" : "Thêm"}</button>
+              </div>
+              <div className="manager-list compact">
+                {catalogDrivers.map((driver) => {
+                  const busy = managerBusy === `rename-driver:${driver}` || managerBusy === `delete-driver:${driver}`;
+                  return <div className={`manager-row ${busy ? "is-busy" : ""}`} key={driver}>
+                    <input className="manager-branch-input" defaultValue={driver} disabled={busy} />
+                    <button className="manager-icon-button save" disabled={Boolean(managerBusy)} onClick={(event) => renameDriverInCatalog(driver, event.currentTarget.parentElement.querySelector("input"))}>{managerBusy === `rename-driver:${driver}` ? <SpinnerIcon /> : <CheckIcon />}</button>
+                    <button className="manager-icon-button delete" disabled={Boolean(managerBusy)} onClick={() => deleteDriverFromCatalog(driver)}>{managerBusy === `delete-driver:${driver}` ? <SpinnerIcon /> : <CloseIcon />}</button>
+                  </div>;
+                })}
+              </div>
+            </section>
+            <section className="catalog-manager-section">
+              <h3>Xe</h3>
+              <div className="manager-add vehicle-manager-add">
+                <label>
+                  <span>Thêm xe</span>
+                  <input value={newVehicleName} disabled={Boolean(managerBusy)} onChange={(event) => setNewVehicleName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && addVehicleToCatalog()} placeholder="Ví dụ: HINO|66A-123.45" />
+                </label>
+                <label>
+                  <span>Kho</span>
+                  <select value={newVehicleWarehouse} disabled={Boolean(managerBusy)} onChange={(event) => setNewVehicleWarehouse(event.target.value)}>{WAREHOUSES.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select>
+                </label>
+                <button className="primary-button" onClick={addVehicleToCatalog} disabled={Boolean(managerBusy)}>{managerBusy === "add-vehicle" ? "Đang thêm" : "Thêm"}</button>
+              </div>
+              <div className="manager-list compact">
+                {catalogVehicles.map((vehicle) => {
+                  const busy = managerBusy === `rename-vehicle:${vehicle.name}` || managerBusy === `delete-vehicle:${vehicle.name}`;
+                  return <div className={`manager-row vehicle-manager-row ${busy ? "is-busy" : ""}`} key={vehicle.name}>
+                    <input className="manager-branch-input" defaultValue={vehicle.name} disabled={busy} />
+                    <select defaultValue={vehicle.warehouse} disabled={busy}>{WAREHOUSES.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.name}</option>)}</select>
+                    <button className="manager-icon-button save" disabled={Boolean(managerBusy)} onClick={(event) => { const row = event.currentTarget.parentElement; renameVehicleInCatalog(vehicle.name, row.querySelector("input"), row.querySelector("select").value); }}>{managerBusy === `rename-vehicle:${vehicle.name}` ? <SpinnerIcon /> : <CheckIcon />}</button>
+                    <button className="manager-icon-button delete" disabled={Boolean(managerBusy)} onClick={() => deleteVehicleFromCatalog(vehicle.name)}>{managerBusy === `delete-vehicle:${vehicle.name}` ? <SpinnerIcon /> : <CloseIcon />}</button>
+                  </div>;
+                })}
+              </div>
+            </section>
           </section>
         </div>
       )}
