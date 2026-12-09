@@ -1527,14 +1527,14 @@ function formatDisplayDate(value) {
 }
 
 function createScheduleImageBlob({ routes, dateLabel, routeCount, warehouseName }) {
-  const width = 1400;
+  const width = 1320;
   const margin = 48;
   const contentWidth = width - margin * 2;
   const columns = {
-    route: 124,
-    branch: 480,
-    driver: 210,
-    loader: 290,
+    route: 120,
+    branch: 536,
+    driver: 196,
+    loader: 172,
     vehicle: 200
   };
   const palette = {
