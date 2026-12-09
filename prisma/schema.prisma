@@ -24,6 +24,14 @@ model Driver {
   @@schema("lich_xe")
 }
 
+model Loader {
+  id   Int    @id @default(autoincrement())
+  name String @unique
+
+  @@map("loaders")
+  @@schema("lich_xe")
+}
+
 model Vehicle {
   id        Int    @id @default(autoincrement())
   name      String @unique

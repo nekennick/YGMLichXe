@@ -75,7 +75,6 @@ export default function HomePage() {
   const [editingRoute, setEditingRoute] = useState(null);
   const [routeForm, setRouteForm] = useState(null);
   const [branchInput, setBranchInput] = useState("");
-  const [routeLoaderInput, setRouteLoaderInput] = useState("");
   const [loaderSheet, setLoaderSheet] = useState(null);
   const [branchSuggestions, setBranchSuggestions] = useState([]);
   const [suggestionIndex, setSuggestionIndex] = useState(-1);
@@ -83,6 +82,7 @@ export default function HomePage() {
   const [catalogSearch, setCatalogSearch] = useState("");
   const [newBranchName, setNewBranchName] = useState("");
   const [newDriverName, setNewDriverName] = useState("");
+  const [newLoaderName, setNewLoaderName] = useState("");
   const [newVehicleName, setNewVehicleName] = useState("");
   const [newVehicleWarehouse, setNewVehicleWarehouse] = useState(DEFAULT_WAREHOUSE_ID);
   const [drag, setDrag] = useState(null);
@@ -93,7 +93,6 @@ export default function HomePage() {
   const [renamingBranch, setRenamingBranch] = useState(null);
   const [notice, setNotice] = useState("");
   const inputRef = useRef(null);
-  const loaderInputRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const catalogCacheReadyRef = useRef(false);
   const catalogLoadSeqRef = useRef(0);
@@ -279,7 +278,6 @@ export default function HomePage() {
       vehicleId: warehouseVehicles[0]?.name || ""
     });
     setBranchInput("");
-    setRouteLoaderInput("");
   }
 
   function openEditRoute(route) {
@@ -294,16 +292,15 @@ export default function HomePage() {
       vehicleId: route.vehicleId
     });
     setBranchInput("");
-    setRouteLoaderInput("");
   }
 
   function openLoaderSheet(route, index) {
     setLoaderSheet({
       routeId: route.id,
       routeIndex: index,
+      warehouse: route.warehouse,
       title: route.title || route.branches.join(" - ") || `Tuyến ${index + 1}`,
       selected: [...(route.loaders || [])],
-      input: "",
       saving: false
     });
   }
@@ -320,41 +317,24 @@ export default function HomePage() {
     });
   }
 
-  function addLoadersToSheet() {
-    if (!loaderSheet) return;
-    const names = parseManyNames(loaderSheet.input);
-    if (!names.length) return;
-    setLoaderSheet((sheet) => (sheet ? { ...sheet, selected: mergeBranchNames(sheet.selected, names), input: "" } : null));
-    loaderInputRef.current?.focus();
-  }
-
-  async function saveLoaderSheet(event) {
-    event?.preventDefault();
-    if (!loaderSheet || loaderSheet.saving) return;
-
-    const pendingNames = parseManyNames(loaderSheet.input);
-    const nextLoaders = mergeBranchNames(loaderSheet.selected, pendingNames);
-    const targetRouteId = loaderSheet.routeId;
+  async function persistRouteLoaders(routeId, nextLoaders, { closeSheet = false } = {}) {
     const previousRoutes = routes;
-
     routeLoadSeqRef.current += 1;
-    setLoaderSheet(null);
+    if (closeSheet) setLoaderSheet(null);
     setRoutes((items) =>
-      items.map((item) => (item.id === targetRouteId ? { ...item, loaders: nextLoaders } : item))
+      items.map((item) => (item.id === routeId ? { ...item, loaders: nextLoaders } : item))
     );
-    setLoaders((current) => sortByVietnameseName(mergeBranchNames(current, nextLoaders)));
     showNotice("Đang lưu người lên hàng...");
 
     try {
       const response = await fetch("/api/routes", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: targetRouteId, loaders: nextLoaders })
+        body: JSON.stringify({ id: routeId, loaders: nextLoaders })
       });
       if (!response.ok) throw new Error(await readResponseError(response, "Không lưu được người lên hàng."));
       const updated = await response.json();
       setRoutes((items) => upsertRoute(items, updated));
-      await loadCatalog();
       showNotice("Đã lưu người lên hàng");
     } catch (error) {
       setRoutes(previousRoutes);
@@ -362,11 +342,32 @@ export default function HomePage() {
     }
   }
 
-  function addLoadersToForm() {
-    const names = parseManyNames(routeLoaderInput);
-    if (!names.length) return;
-    setRouteForm((form) => ({ ...form, loaders: mergeBranchNames(form.loaders || [], names) }));
-    setRouteLoaderInput("");
+  function switchLoaderSheetRoute(targetRoute, targetIndex) {
+    if (!loaderSheet || !targetRoute) return;
+    const currentRoute = routes.find((item) => item.id === loaderSheet.routeId);
+    const currentLoaders = currentRoute?.loaders || [];
+    const hasChanged =
+      currentLoaders.length !== loaderSheet.selected.length ||
+      currentLoaders.some((item, idx) => normalizeText(item) !== normalizeText(loaderSheet.selected[idx]));
+
+    if (hasChanged) {
+      persistRouteLoaders(loaderSheet.routeId, loaderSheet.selected);
+    }
+
+    setLoaderSheet({
+      routeId: targetRoute.id,
+      routeIndex: targetIndex,
+      warehouse: targetRoute.warehouse,
+      title: targetRoute.title || targetRoute.branches.join(" - ") || `Tuyến ${targetIndex + 1}`,
+      selected: [...(targetRoute.loaders || [])],
+      saving: false
+    });
+  }
+
+  async function saveLoaderSheet(event) {
+    event?.preventDefault();
+    if (!loaderSheet || loaderSheet.saving) return;
+    await persistRouteLoaders(loaderSheet.routeId, loaderSheet.selected, { closeSheet: true });
   }
 
   async function saveRoute(event) {
@@ -650,6 +651,62 @@ export default function HomePage() {
     }
   }
 
+  async function addLoadersToCatalog() {
+    if (!newLoaderName.trim() || managerBusy) return;
+    setManagerBusy("add-loader");
+    try {
+      const response = await fetch("/api/loaders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ names: newLoaderName })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không thêm được người lên hàng."));
+      setNewLoaderName("");
+      await loadCatalog();
+      showNotice("Đã thêm người lên hàng");
+    } catch (error) {
+      alert(error.message || "Không thêm được người lên hàng.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function renameLoaderInCatalog(oldName, input) {
+    const name = toTitleCase(input.value);
+    if (!name || managerBusy) return;
+    if (name === oldName) return showNotice("Tên người lên hàng chưa thay đổi");
+    setManagerBusy(`rename-loader:${oldName}`);
+    try {
+      const response = await fetch("/api/loaders", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ oldName, name })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không lưu được người lên hàng."));
+      await Promise.all([loadCatalog(), loadRoutes()]);
+      showNotice("Đã lưu người lên hàng");
+    } catch (error) {
+      alert(error.message || "Không lưu được người lên hàng.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
+  async function deleteLoaderFromCatalog(name) {
+    if (managerBusy || !confirm(`Xóa "${name}" khỏi danh mục lên hàng? Lịch xe cũ vẫn được giữ nguyên.`)) return;
+    setManagerBusy(`delete-loader:${name}`);
+    try {
+      const response = await fetch(`/api/loaders?name=${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không xóa được người lên hàng."));
+      await loadCatalog();
+      showNotice("Đã xóa người lên hàng");
+    } catch (error) {
+      alert(error.message || "Không xóa được người lên hàng.");
+    } finally {
+      setManagerBusy("");
+    }
+  }
+
   async function addVehicleToCatalog() {
     if (!newVehicleName.trim() || managerBusy) return;
     setManagerBusy("add-vehicle");
@@ -778,6 +835,7 @@ export default function HomePage() {
 
   const catalogBranches = branches.filter((branch) => !catalogSearch || normalizeText(branch).includes(normalizeText(catalogSearch)));
   const catalogDrivers = drivers.filter((driver) => !catalogSearch || normalizeText(driver).includes(normalizeText(catalogSearch)));
+  const catalogLoaders = loaders.filter((loader) => !catalogSearch || normalizeText(loader).includes(normalizeText(catalogSearch)));
   const catalogVehicles = vehicles.filter((vehicle) => !catalogSearch || normalizeText(`${vehicle.name} ${getWarehouse(vehicle.warehouse).name}`).includes(normalizeText(catalogSearch)));
   const selectedRouteWarehouse = routeForm ? getWarehouse(routeForm.warehouse) : WAREHOUSES[0];
   const routeFormVehicles = routeForm ? getVehiclesForWarehouse(vehicles, selectedRouteWarehouse.id) : [];
@@ -1024,29 +1082,10 @@ export default function HomePage() {
               <div className="form-section">
                 <div className="section-title">
                   <span>Lên hàng</span>
-                  <small>Có thể để trống hoặc chọn nhiều</small>
+                  <small>Có thể chọn nhiều người</small>
                 </div>
-                {(routeForm.loaders || []).length > 0 && (
-                  <div className="branch-entry-chips" aria-label="Người lên hàng đã chọn">
-                    {(routeForm.loaders || []).map((loader) => (
-                      <div className="branch-chip loader-chip" key={loader}>
-                        <span>{loader}</span>
-                        <button
-                          type="button"
-                          className="chip-button"
-                          onClick={() => setRouteForm((form) => ({
-                            ...form,
-                            loaders: (form.loaders || []).filter((item) => normalizeText(item) !== normalizeText(loader))
-                          }))}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {loaders.length > 0 && (
-                  <div className="check-grid loader-suggestion-grid">
+                {loaders.length > 0 ? (
+                  <div className="check-grid">
                     {sortByVietnameseName(mergeBranchNames(loaders, routeForm.loaders || [])).map((loader) => {
                       const checked = (routeForm.loaders || []).some((item) => normalizeText(item) === normalizeText(loader));
                       return (
@@ -1068,22 +1107,9 @@ export default function HomePage() {
                       );
                     })}
                   </div>
+                ) : (
+                  <p className="loader-empty-hint">Chưa có danh sách người lên hàng. Vào menu Quản lý danh mục để thêm tên kế toán.</p>
                 )}
-                <div className="loader-inline-adder">
-                  <input
-                    value={routeLoaderInput}
-                    onChange={(event) => setRouteLoaderInput(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        addLoadersToForm();
-                      }
-                    }}
-                    placeholder="Gõ tên người lên hàng mới rồi bấm Thêm"
-                    autoComplete="off"
-                  />
-                  <button type="button" className="secondary-button" onClick={addLoadersToForm}>Thêm</button>
-                </div>
               </div>
               <div className="sheet-actions">
                 {editingRoute && <button type="button" className="danger-button" onClick={deleteRoute}>Xóa</button>}
@@ -1094,90 +1120,95 @@ export default function HomePage() {
         </div>
       )}
 
-      {loaderSheet && (
-        <div className="sheet-backdrop" onClick={() => setLoaderSheet(null)}>
-          <section className="bottom-sheet loader-sheet" onClick={(event) => event.stopPropagation()}>
-            <form onSubmit={saveLoaderSheet}>
-              <div className="sheet-header">
-                <div>
-                  <p className="eyebrow">Lên hàng • Tuyến {loaderSheet.routeIndex + 1}</p>
-                  <h2>{loaderSheet.title}</h2>
-                </div>
-                <button type="button" className="icon-button" onClick={() => setLoaderSheet(null)}><CloseIcon /></button>
-              </div>
-              <div className="form-section">
-                <div className="section-title">
-                  <span>Đang chọn</span>
-                  <small>{loaderSheet.selected.length} người</small>
-                </div>
-                {loaderSheet.selected.length > 0 ? (
-                  <div className="branch-entry-chips" aria-label="Người lên hàng đã chọn">
-                    {loaderSheet.selected.map((loader) => (
-                      <div className="branch-chip loader-chip" key={loader}>
-                        <span>{loader}</span>
-                        <button type="button" className="chip-button" onClick={() => toggleLoaderInSheet(loader)}>×</button>
-                      </div>
-                    ))}
+      {loaderSheet && (() => {
+        const sheetRoutes = routesByWarehouse[loaderSheet.warehouse] || [];
+        const currentSheetIdx = sheetRoutes.findIndex((item) => item.id === loaderSheet.routeId);
+        const prevRoute = currentSheetIdx > 0 ? sheetRoutes[currentSheetIdx - 1] : null;
+        const nextRoute = currentSheetIdx >= 0 && currentSheetIdx < sheetRoutes.length - 1 ? sheetRoutes[currentSheetIdx + 1] : null;
+        const loaderOptions = sortByVietnameseName(mergeBranchNames(loaders, loaderSheet.selected));
+
+        return (
+          <div className="sheet-backdrop" onClick={() => setLoaderSheet(null)}>
+            <section className="bottom-sheet loader-sheet" onClick={(event) => event.stopPropagation()}>
+              <form onSubmit={saveLoaderSheet}>
+                <div className="sheet-header loader-sheet-header">
+                  <div>
+                    <p className="eyebrow">Lên hàng • Tuyến {currentSheetIdx >= 0 ? currentSheetIdx + 1 : loaderSheet.routeIndex + 1}{sheetRoutes.length > 0 ? `/${sheetRoutes.length}` : ""}</p>
+                    <h2>{loaderSheet.title}</h2>
                   </div>
-                ) : (
-                  <p className="loader-empty-hint">Chưa có người lên hàng. Chạm gợi ý bên dưới hoặc gõ tên mới.</p>
-                )}
-              </div>
-              <div className="form-section">
-                <div className="section-title">
-                  <span>Gợi ý nhanh</span>
-                  <small>Chạm để chọn / bỏ chọn</small>
-                </div>
-                {sortByVietnameseName(mergeBranchNames(loaders, loaderSheet.selected)).length > 0 ? (
-                  <div className="check-grid">
-                    {sortByVietnameseName(mergeBranchNames(loaders, loaderSheet.selected)).map((loader) => {
-                      const active = loaderSheet.selected.some((item) => normalizeText(item) === normalizeText(loader));
-                      return (
-                        <button
-                          key={loader}
-                          type="button"
-                          className={`loader-pill-option ${active ? "is-selected" : ""}`}
-                          onClick={() => toggleLoaderInSheet(loader)}
-                        >
-                          {loader}
-                        </button>
-                      );
-                    })}
+                  <div className="loader-sheet-nav">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Tuyến trước"
+                      disabled={!prevRoute}
+                      onClick={() => prevRoute && switchLoaderSheetRoute(prevRoute, currentSheetIdx - 1)}
+                    >
+                      ‹
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Tuyến tiếp theo"
+                      disabled={!nextRoute}
+                      onClick={() => nextRoute && switchLoaderSheetRoute(nextRoute, currentSheetIdx + 1)}
+                    >
+                      ›
+                    </button>
+                    <button type="button" className="icon-button" aria-label="Đóng" onClick={() => setLoaderSheet(null)}><CloseIcon /></button>
                   </div>
-                ) : (
-                  <p className="loader-empty-hint">Chưa có gợi ý nào, hãy nhập tên đầu tiên bên dưới.</p>
-                )}
-              </div>
-              <div className="form-section">
-                <div className="section-title">
-                  <span>Gõ tên mới</span>
-                  <small>Ngăn cách nhiều tên bằng dấu phẩy</small>
                 </div>
-                <div className="loader-inline-adder">
-                  <input
-                    ref={loaderInputRef}
-                    value={loaderSheet.input}
-                    onChange={(event) => setLoaderSheet((sheet) => (sheet ? { ...sheet, input: event.target.value } : null))}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        addLoadersToSheet();
-                      }
-                    }}
-                    placeholder="Nhập tên người lên hàng..."
-                    autoComplete="off"
-                  />
-                  <button type="button" className="secondary-button" onClick={addLoadersToSheet}>Thêm</button>
+                <div className="form-section">
+                  <div className="section-title">
+                    <span>Đang chọn</span>
+                    <small>{loaderSheet.selected.length} người</small>
+                  </div>
+                  {loaderSheet.selected.length > 0 ? (
+                    <div className="branch-entry-chips" aria-label="Người lên hàng đã chọn">
+                      {loaderSheet.selected.map((loader) => (
+                        <div className="branch-chip loader-chip" key={loader}>
+                          <span>{loader}</span>
+                          <button type="button" className="chip-button" onClick={() => toggleLoaderInSheet(loader)}>×</button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="loader-empty-hint">Chưa có người lên hàng. Chạm tên bên dưới để chọn.</p>
+                  )}
                 </div>
-              </div>
-              <div className="sheet-actions">
-                <button type="button" className="secondary-button" onClick={() => setLoaderSheet(null)}>Đóng</button>
-                <button type="submit" className="primary-button" disabled={loaderSheet.saving}>Lưu lên hàng</button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+                <div className="form-section">
+                  <div className="section-title">
+                    <span>Danh sách lên hàng</span>
+                    <small>Chạm để chọn / bỏ chọn</small>
+                  </div>
+                  {loaderOptions.length > 0 ? (
+                    <div className="check-grid">
+                      {loaderOptions.map((loader) => {
+                        const active = loaderSheet.selected.some((item) => normalizeText(item) === normalizeText(loader));
+                        return (
+                          <button
+                            key={loader}
+                            type="button"
+                            className={`loader-pill-option ${active ? "is-selected" : ""}`}
+                            onClick={() => toggleLoaderInSheet(loader)}
+                          >
+                            {loader}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="loader-empty-hint">Chưa có tên nào trong danh mục Lên hàng. Anh vào menu Quản lý danh mục để thêm tên kế toán trước nhé.</p>
+                  )}
+                </div>
+                <div className="sheet-actions loader-sheet-actions">
+                  <button type="submit" className="primary-button" disabled={loaderSheet.saving}>Lưu</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        );
+      })()}
 
       {branchManagerOpen && (
         <div className="dialog-backdrop">
@@ -1241,6 +1272,26 @@ export default function HomePage() {
                     <input className="manager-branch-input" defaultValue={driver} disabled={busy} />
                     <button className="manager-icon-button save" disabled={Boolean(managerBusy)} onClick={(event) => renameDriverInCatalog(driver, event.currentTarget.parentElement.querySelector("input"))}>{managerBusy === `rename-driver:${driver}` ? <SpinnerIcon /> : <CheckIcon />}</button>
                     <button className="manager-icon-button delete" disabled={Boolean(managerBusy)} onClick={() => deleteDriverFromCatalog(driver)}>{managerBusy === `delete-driver:${driver}` ? <SpinnerIcon /> : <CloseIcon />}</button>
+                  </div>;
+                })}
+              </div>
+            </section>
+            <section className="catalog-manager-section">
+              <h3>Lên hàng (Kế toán)</h3>
+              <div className="manager-add">
+                <label>
+                  <span>Thêm người lên hàng</span>
+                  <input value={newLoaderName} disabled={Boolean(managerBusy)} onChange={(event) => setNewLoaderName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && addLoadersToCatalog()} placeholder="Nhập tên (vd: Ý, My, Thuý)" />
+                </label>
+                <button className="primary-button" onClick={addLoadersToCatalog} disabled={Boolean(managerBusy)}>{managerBusy === "add-loader" ? "Đang thêm" : "Thêm"}</button>
+              </div>
+              <div className="manager-list compact">
+                {catalogLoaders.map((loader) => {
+                  const busy = managerBusy === `rename-loader:${loader}` || managerBusy === `delete-loader:${loader}`;
+                  return <div className={`manager-row ${busy ? "is-busy" : ""}`} key={loader}>
+                    <input className="manager-branch-input" defaultValue={loader} disabled={busy} />
+                    <button className="manager-icon-button save" disabled={Boolean(managerBusy)} onClick={(event) => renameLoaderInCatalog(loader, event.currentTarget.parentElement.querySelector("input"))}>{managerBusy === `rename-loader:${loader}` ? <SpinnerIcon /> : <CheckIcon />}</button>
+                    <button className="manager-icon-button delete" disabled={Boolean(managerBusy)} onClick={() => deleteLoaderFromCatalog(loader)}>{managerBusy === `delete-loader:${loader}` ? <SpinnerIcon /> : <CloseIcon />}</button>
                   </div>;
                 })}
               </div>

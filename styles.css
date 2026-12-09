@@ -1465,8 +1465,36 @@ body.is-pointer-dragging {
   background: #eaf5f5;
 }
 
-.loader-suggestion-grid {
-  margin-bottom: 10px;
+.loader-sheet-header {
+  align-items: center;
+  gap: 10px;
+}
+
+.loader-sheet-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.loader-sheet-nav .icon-button {
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.loader-sheet-nav .icon-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.loader-sheet-actions {
+  grid-template-columns: 1fr;
+}
+
+.loader-sheet-actions .primary-button {
+  width: 100%;
+  justify-self: stretch;
 }
 
 .loader-pill-option {
@@ -1492,12 +1520,6 @@ body.is-pointer-dragging {
   border-color: var(--primary);
   background: var(--primary-soft);
   color: var(--primary-strong);
-}
-
-.loader-inline-adder {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
 }
 
 .loader-empty-hint {
