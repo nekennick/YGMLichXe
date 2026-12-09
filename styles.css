@@ -428,7 +428,7 @@ textarea:focus {
 .route-table-head,
 .route-row {
   display: grid;
-  grid-template-columns: minmax(118px, 0.55fr) minmax(360px, 2.35fr) minmax(190px, 0.95fr) minmax(190px, 0.9fr);
+  grid-template-columns: minmax(112px, 0.52fr) minmax(300px, 2.05fr) minmax(150px, 0.85fr) minmax(170px, 0.95fr) minmax(170px, 0.85fr);
   min-width: 0;
 }
 
@@ -613,22 +613,58 @@ textarea:focus {
   white-space: nowrap;
 }
 
-.branch-cell {
+.branch-cell,
+.loader-cell {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-content: center;
+  align-items: center;
+}
+
+.loader-cell {
+  cursor: pointer;
 }
 
 .branch-token,
-.branch-empty {
+.branch-empty,
+.loader-token,
+.loader-add-pill {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   min-height: 30px;
+  padding: 5px 11px;
   border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 0.95rem;
+  font-size: 0.9rem;
   font-weight: 850;
+}
+
+.loader-token {
+  border: 1px solid #9bc7ca;
+  background: #eaf5f5;
+  color: var(--primary-strong);
+}
+
+.loader-add-pill {
+  min-width: 34px;
+  border: 1.5px dashed #9bc7ca;
+  background: rgba(234, 245, 245, 0.45);
+  color: var(--primary);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.loader-add-pill.is-compact {
+  min-width: 30px;
+  padding: 4px 9px;
+}
+
+.loader-add-pill:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
 }
 
 .branch-token {
@@ -738,7 +774,7 @@ body.is-pointer-dragging {
     display: grid;
     grid-template-columns: 1fr;
     grid-template-rows: 38px auto;
-    grid-row: 1 / span 3;
+    grid-row: 1 / span 4;
     align-content: start;
     justify-items: center;
     gap: 7px;
@@ -775,13 +811,16 @@ body.is-pointer-dragging {
     line-height: 1.18;
   }
 
-  .branch-cell {
+  .branch-cell,
+  .loader-cell {
     align-items: flex-start;
     gap: 7px;
   }
 
   .branch-token,
-  .branch-empty {
+  .branch-empty,
+  .loader-token,
+  .loader-add-pill {
     max-width: 100%;
     min-height: 28px;
     padding: 4px 10px;
@@ -1355,12 +1394,15 @@ body.is-pointer-dragging {
     line-height: 1.16;
   }
 
-  .branch-cell {
+  .branch-cell,
+  .loader-cell {
     gap: 5px;
   }
 
   .branch-token,
-  .branch-empty {
+  .branch-empty,
+  .loader-token,
+  .loader-add-pill {
     min-height: 26px;
     padding: 3px 8px;
     font-size: 0.8rem;
@@ -1415,6 +1457,53 @@ body.is-pointer-dragging {
   .sheet-actions .primary-button {
     justify-self: end;
   }
+}
+
+.loader-chip {
+  grid-template-columns: auto auto;
+  border-color: #9bc7ca;
+  background: #eaf5f5;
+}
+
+.loader-suggestion-grid {
+  margin-bottom: 10px;
+}
+
+.loader-pill-option {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.loader-pill-option:hover {
+  border-color: var(--primary);
+}
+
+.loader-pill-option.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+}
+
+.loader-inline-adder {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.loader-empty-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.88rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

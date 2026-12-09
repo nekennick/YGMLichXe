@@ -45,6 +45,7 @@ model Route {
   updatedAt DateTime      @updatedAt @map("updated_at")
   branches  RouteBranch[]
   drivers   RouteDriver[]
+  loaders   RouteLoader[]
 
   @@index([warehouse, date, sortOrder])
   @@map("routes")
@@ -72,5 +73,17 @@ model RouteDriver {
 
   @@index([routeId, position])
   @@map("route_drivers")
+  @@schema("lich_xe")
+}
+
+model RouteLoader {
+  id       Int    @id @default(autoincrement())
+  routeId  String @map("route_id")
+  name     String
+  position Int
+  route    Route  @relation(fields: [routeId], references: [id], onDelete: Cascade)
+
+  @@index([routeId, position])
+  @@map("route_loaders")
   @@schema("lich_xe")
 }

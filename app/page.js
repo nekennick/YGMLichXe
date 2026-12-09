@@ -36,6 +36,7 @@ function readCatalogCache() {
     return {
       branches: Array.isArray(data.branches) ? data.branches : [],
       drivers: Array.isArray(data.drivers) ? data.drivers : [],
+      loaders: Array.isArray(data.loaders) ? data.loaders : [],
       vehicles: normalizeVehicles(data.vehicles)
     };
   } catch {
@@ -65,6 +66,7 @@ export default function HomePage() {
   const [date, setDate] = useState(today());
   const [branches, setBranches] = useState([]);
   const [drivers, setDrivers] = useState([]);
+  const [loaders, setLoaders] = useState([]);
   const [vehicles, setVehicles] = useState([]);
   const [routes, setRoutes] = useState([]);
   const [search, setSearch] = useState("");
@@ -73,6 +75,8 @@ export default function HomePage() {
   const [editingRoute, setEditingRoute] = useState(null);
   const [routeForm, setRouteForm] = useState(null);
   const [branchInput, setBranchInput] = useState("");
+  const [routeLoaderInput, setRouteLoaderInput] = useState("");
+  const [loaderSheet, setLoaderSheet] = useState(null);
   const [branchSuggestions, setBranchSuggestions] = useState([]);
   const [suggestionIndex, setSuggestionIndex] = useState(-1);
   const [branchManagerOpen, setBranchManagerOpen] = useState(false);
@@ -89,6 +93,7 @@ export default function HomePage() {
   const [renamingBranch, setRenamingBranch] = useState(null);
   const [notice, setNotice] = useState("");
   const inputRef = useRef(null);
+  const loaderInputRef = useRef(null);
   const noticeTimerRef = useRef(null);
   const catalogCacheReadyRef = useRef(false);
   const catalogLoadSeqRef = useRef(0);
@@ -101,6 +106,7 @@ export default function HomePage() {
     if (cached) {
       setBranches(cached.branches);
       setDrivers(cached.drivers);
+      setLoaders(cached.loaders);
       setVehicles(cached.vehicles);
     }
     catalogCacheReadyRef.current = true;
@@ -109,9 +115,9 @@ export default function HomePage() {
 
   useEffect(() => {
     if (!catalogCacheReadyRef.current) return;
-    if (!branches.length && !drivers.length && !vehicles.length) return;
-    writeCatalogCache({ branches, drivers, vehicles });
-  }, [branches, drivers, vehicles]);
+    if (!branches.length && !drivers.length && !loaders.length && !vehicles.length) return;
+    writeCatalogCache({ branches, drivers, loaders, vehicles });
+  }, [branches, drivers, loaders, vehicles]);
 
   useEffect(() => {
     loadRoutes(date);
@@ -205,6 +211,7 @@ export default function HomePage() {
       if (requestId !== catalogLoadSeqRef.current) return null;
       setBranches(Array.isArray(data.branches) ? data.branches : []);
       setDrivers(Array.isArray(data.drivers) ? data.drivers : []);
+      setLoaders(sortByVietnameseName(Array.isArray(data.loaders) ? data.loaders : []));
       setVehicles(normalizeVehicles(data.vehicles));
       return data;
     } catch (error) {
@@ -223,6 +230,7 @@ export default function HomePage() {
       setRoutes(
         (Array.isArray(data) ? data : []).map((route) => ({
           ...route,
+          loaders: Array.isArray(route.loaders) ? route.loaders : [],
           warehouse: isWarehouseId(route.warehouse) ? route.warehouse : DEFAULT_WAREHOUSE_ID
         }))
       );
@@ -250,7 +258,7 @@ export default function HomePage() {
             if (vehicleFilters[warehouse.id] && route.vehicleId !== vehicleFilters[warehouse.id]) return false;
             if (driverFilter && !route.driverIds.includes(driverFilter)) return false;
             if (!query) return true;
-            return normalizeText([route.title, route.vehicleId, route.branches.join(" "), route.driverIds.join(" ")].join(" ")).includes(query);
+            return normalizeText([route.title, route.vehicleId, route.branches.join(" "), route.driverIds.join(" "), (route.loaders || []).join(" ")].join(" ")).includes(query);
           })
           .sort((first, second) => Number(first.sortOrder || 0) - Number(second.sortOrder || 0))
       ])
@@ -267,9 +275,11 @@ export default function HomePage() {
       warehouse: selectedWarehouseId,
       branches: [],
       driverIds: [],
+      loaders: [],
       vehicleId: warehouseVehicles[0]?.name || ""
     });
     setBranchInput("");
+    setRouteLoaderInput("");
   }
 
   function openEditRoute(route) {
@@ -280,9 +290,83 @@ export default function HomePage() {
       warehouse: isWarehouseId(route.warehouse) ? route.warehouse : DEFAULT_WAREHOUSE_ID,
       branches: [...route.branches],
       driverIds: [...route.driverIds],
+      loaders: [...(route.loaders || [])],
       vehicleId: route.vehicleId
     });
     setBranchInput("");
+    setRouteLoaderInput("");
+  }
+
+  function openLoaderSheet(route, index) {
+    setLoaderSheet({
+      routeId: route.id,
+      routeIndex: index,
+      title: route.title || route.branches.join(" - ") || `Tuyến ${index + 1}`,
+      selected: [...(route.loaders || [])],
+      input: "",
+      saving: false
+    });
+  }
+
+  function toggleLoaderInSheet(name) {
+    setLoaderSheet((sheet) => {
+      if (!sheet) return null;
+      const key = normalizeText(name);
+      const exists = sheet.selected.some((item) => normalizeText(item) === key);
+      const nextSelected = exists
+        ? sheet.selected.filter((item) => normalizeText(item) !== key)
+        : mergeBranchNames(sheet.selected, [name]);
+      return { ...sheet, selected: nextSelected };
+    });
+  }
+
+  function addLoadersToSheet() {
+    if (!loaderSheet) return;
+    const names = parseManyNames(loaderSheet.input);
+    if (!names.length) return;
+    setLoaderSheet((sheet) => (sheet ? { ...sheet, selected: mergeBranchNames(sheet.selected, names), input: "" } : null));
+    loaderInputRef.current?.focus();
+  }
+
+  async function saveLoaderSheet(event) {
+    event?.preventDefault();
+    if (!loaderSheet || loaderSheet.saving) return;
+
+    const pendingNames = parseManyNames(loaderSheet.input);
+    const nextLoaders = mergeBranchNames(loaderSheet.selected, pendingNames);
+    const targetRouteId = loaderSheet.routeId;
+    const previousRoutes = routes;
+
+    routeLoadSeqRef.current += 1;
+    setLoaderSheet(null);
+    setRoutes((items) =>
+      items.map((item) => (item.id === targetRouteId ? { ...item, loaders: nextLoaders } : item))
+    );
+    setLoaders((current) => sortByVietnameseName(mergeBranchNames(current, nextLoaders)));
+    showNotice("Đang lưu người lên hàng...");
+
+    try {
+      const response = await fetch("/api/routes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: targetRouteId, loaders: nextLoaders })
+      });
+      if (!response.ok) throw new Error(await readResponseError(response, "Không lưu được người lên hàng."));
+      const updated = await response.json();
+      setRoutes((items) => upsertRoute(items, updated));
+      await loadCatalog();
+      showNotice("Đã lưu người lên hàng");
+    } catch (error) {
+      setRoutes(previousRoutes);
+      alert(error.message || "Không lưu được người lên hàng.");
+    }
+  }
+
+  function addLoadersToForm() {
+    const names = parseManyNames(routeLoaderInput);
+    if (!names.length) return;
+    setRouteForm((form) => ({ ...form, loaders: mergeBranchNames(form.loaders || [], names) }));
+    setRouteLoaderInput("");
   }
 
   async function saveRoute(event) {
@@ -791,6 +875,7 @@ export default function HomePage() {
                   <span>Tuyến</span>
                   <span>Chi nhánh</span>
                   <span>Tài xế</span>
+                  <span>Lên hàng</span>
                   <span>Xe</span>
                 </div>
                 {warehouseRoutes.length ? warehouseRoutes.map((route, index) => (
@@ -799,6 +884,7 @@ export default function HomePage() {
                     index={index}
                     route={route}
                     onEdit={() => openEditRoute(route)}
+                    onEditLoaders={() => openLoaderSheet(route, index)}
                     drag={drag}
                     setDrag={setDrag}
                     dropPreview={dropPreview}
@@ -935,9 +1021,158 @@ export default function HomePage() {
                   ))}
                 </div>
               </div>
+              <div className="form-section">
+                <div className="section-title">
+                  <span>Lên hàng</span>
+                  <small>Có thể để trống hoặc chọn nhiều</small>
+                </div>
+                {(routeForm.loaders || []).length > 0 && (
+                  <div className="branch-entry-chips" aria-label="Người lên hàng đã chọn">
+                    {(routeForm.loaders || []).map((loader) => (
+                      <div className="branch-chip loader-chip" key={loader}>
+                        <span>{loader}</span>
+                        <button
+                          type="button"
+                          className="chip-button"
+                          onClick={() => setRouteForm((form) => ({
+                            ...form,
+                            loaders: (form.loaders || []).filter((item) => normalizeText(item) !== normalizeText(loader))
+                          }))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {loaders.length > 0 && (
+                  <div className="check-grid loader-suggestion-grid">
+                    {sortByVietnameseName(mergeBranchNames(loaders, routeForm.loaders || [])).map((loader) => {
+                      const checked = (routeForm.loaders || []).some((item) => normalizeText(item) === normalizeText(loader));
+                      return (
+                        <label className="check-pill" key={loader}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(event) => {
+                              setRouteForm((form) => ({
+                                ...form,
+                                loaders: event.target.checked
+                                  ? mergeBranchNames(form.loaders || [], [loader])
+                                  : (form.loaders || []).filter((item) => normalizeText(item) !== normalizeText(loader))
+                              }));
+                            }}
+                          />
+                          {loader}
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+                <div className="loader-inline-adder">
+                  <input
+                    value={routeLoaderInput}
+                    onChange={(event) => setRouteLoaderInput(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addLoadersToForm();
+                      }
+                    }}
+                    placeholder="Gõ tên người lên hàng mới rồi bấm Thêm"
+                    autoComplete="off"
+                  />
+                  <button type="button" className="secondary-button" onClick={addLoadersToForm}>Thêm</button>
+                </div>
+              </div>
               <div className="sheet-actions">
                 {editingRoute && <button type="button" className="danger-button" onClick={deleteRoute}>Xóa</button>}
                 <button type="submit" className="primary-button" disabled={isSaving}>{isSaving ? "Đang lưu..." : "Lưu tuyến"}</button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
+      {loaderSheet && (
+        <div className="sheet-backdrop" onClick={() => setLoaderSheet(null)}>
+          <section className="bottom-sheet loader-sheet" onClick={(event) => event.stopPropagation()}>
+            <form onSubmit={saveLoaderSheet}>
+              <div className="sheet-header">
+                <div>
+                  <p className="eyebrow">Lên hàng • Tuyến {loaderSheet.routeIndex + 1}</p>
+                  <h2>{loaderSheet.title}</h2>
+                </div>
+                <button type="button" className="icon-button" onClick={() => setLoaderSheet(null)}><CloseIcon /></button>
+              </div>
+              <div className="form-section">
+                <div className="section-title">
+                  <span>Đang chọn</span>
+                  <small>{loaderSheet.selected.length} người</small>
+                </div>
+                {loaderSheet.selected.length > 0 ? (
+                  <div className="branch-entry-chips" aria-label="Người lên hàng đã chọn">
+                    {loaderSheet.selected.map((loader) => (
+                      <div className="branch-chip loader-chip" key={loader}>
+                        <span>{loader}</span>
+                        <button type="button" className="chip-button" onClick={() => toggleLoaderInSheet(loader)}>×</button>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="loader-empty-hint">Chưa có người lên hàng. Chạm gợi ý bên dưới hoặc gõ tên mới.</p>
+                )}
+              </div>
+              <div className="form-section">
+                <div className="section-title">
+                  <span>Gợi ý nhanh</span>
+                  <small>Chạm để chọn / bỏ chọn</small>
+                </div>
+                {sortByVietnameseName(mergeBranchNames(loaders, loaderSheet.selected)).length > 0 ? (
+                  <div className="check-grid">
+                    {sortByVietnameseName(mergeBranchNames(loaders, loaderSheet.selected)).map((loader) => {
+                      const active = loaderSheet.selected.some((item) => normalizeText(item) === normalizeText(loader));
+                      return (
+                        <button
+                          key={loader}
+                          type="button"
+                          className={`loader-pill-option ${active ? "is-selected" : ""}`}
+                          onClick={() => toggleLoaderInSheet(loader)}
+                        >
+                          {loader}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="loader-empty-hint">Chưa có gợi ý nào, hãy nhập tên đầu tiên bên dưới.</p>
+                )}
+              </div>
+              <div className="form-section">
+                <div className="section-title">
+                  <span>Gõ tên mới</span>
+                  <small>Ngăn cách nhiều tên bằng dấu phẩy</small>
+                </div>
+                <div className="loader-inline-adder">
+                  <input
+                    ref={loaderInputRef}
+                    value={loaderSheet.input}
+                    onChange={(event) => setLoaderSheet((sheet) => (sheet ? { ...sheet, input: event.target.value } : null))}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        addLoadersToSheet();
+                      }
+                    }}
+                    placeholder="Nhập tên người lên hàng..."
+                    autoComplete="off"
+                  />
+                  <button type="button" className="secondary-button" onClick={addLoadersToSheet}>Thêm</button>
+                </div>
+              </div>
+              <div className="sheet-actions">
+                <button type="button" className="secondary-button" onClick={() => setLoaderSheet(null)}>Đóng</button>
+                <button type="submit" className="primary-button" disabled={loaderSheet.saving}>Lưu lên hàng</button>
               </div>
             </form>
           </section>
@@ -1042,7 +1277,7 @@ export default function HomePage() {
   );
 }
 
-function RouteRow({ route, index, onEdit, drag, setDrag, dropPreview }) {
+function RouteRow({ route, index, onEdit, onEditLoaders, drag, setDrag, dropPreview }) {
   function previewClass(id, branchIndex = null) {
     if (!dropPreview) return "";
     if (branchIndex === null && dropPreview.type === "route" && dropPreview.targetId === id) return `is-drop-target drop-${dropPreview.position}`;
@@ -1092,6 +1327,47 @@ function RouteRow({ route, index, onEdit, drag, setDrag, dropPreview }) {
         ))}
       </div>
       <div className="route-cell" data-label="Tài xế">{route.driverIds.join(" + ") || "Chưa chọn tài xế"}</div>
+      <div
+        className="route-cell loader-cell"
+        data-label="Lên hàng"
+        onClick={(event) => {
+          event.stopPropagation();
+          onEditLoaders();
+        }}
+      >
+        {route.loaders?.length ? (
+          <>
+            {route.loaders.map((loader, loaderIndex) => (
+              <span key={`${loader}-${loaderIndex}`} className="loader-token">
+                {loader}
+              </span>
+            ))}
+            <button
+              type="button"
+              className="loader-add-pill is-compact"
+              aria-label="Thêm người lên hàng"
+              onClick={(event) => {
+                event.stopPropagation();
+                onEditLoaders();
+              }}
+            >
+              +
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="loader-add-pill"
+            aria-label="Thêm người lên hàng"
+            onClick={(event) => {
+              event.stopPropagation();
+              onEditLoaders();
+            }}
+          >
+            +
+          </button>
+        )}
+      </div>
       <div className="route-cell vehicle-cell" data-label="Xe">{renderVehicleName(route.vehicleId || "Chưa chọn xe")}</div>
     </div>
   );
@@ -1139,6 +1415,7 @@ function createClientId() {
 function buildRouteFromForm(form, fallbackSortOrder) {
   const branches = (form.branches || []).map(toTitleCase).filter(Boolean);
   const driverIds = (form.driverIds || []).map(toTitleCase).filter(Boolean);
+  const loaders = (form.loaders || []).map(toTitleCase).filter(Boolean);
   const vehicleId = String(form.vehicleId || "").trim().toLocaleUpperCase("vi");
   return {
     id: form.id || createClientId(),
@@ -1149,6 +1426,7 @@ function buildRouteFromForm(form, fallbackSortOrder) {
     sortOrder: Number(form.sortOrder || fallbackSortOrder || Date.now()),
     branches,
     driverIds,
+    loaders,
     vehicleId
   };
 }
@@ -1198,14 +1476,15 @@ function formatDisplayDate(value) {
 }
 
 function createScheduleImageBlob({ routes, dateLabel, routeCount, warehouseName }) {
-  const width = 1200;
+  const width = 1400;
   const margin = 48;
   const contentWidth = width - margin * 2;
   const columns = {
-    route: 128,
-    branch: 536,
-    driver: 234,
-    vehicle: 206
+    route: 124,
+    branch: 480,
+    driver: 210,
+    loader: 290,
+    vehicle: 200
   };
   const palette = {
     bg: "#f7f3ea",
@@ -1217,7 +1496,9 @@ function createScheduleImageBlob({ routes, dateLabel, routeCount, warehouseName 
     softLine: "#eee5d6",
     primary: "#0f5f6a",
     primaryStrong: "#08444c",
-    primarySoft: "#d9ecec"
+    primarySoft: "#d9ecec",
+    loaderBg: "#eaf5f5",
+    loaderBorder: "#9bc7ca"
   };
 
   const canvas = document.createElement("canvas");
@@ -1227,14 +1508,16 @@ function createScheduleImageBlob({ routes, dateLabel, routeCount, warehouseName 
   const rowLayouts = routes.map((route, index) => {
     const branchLines = layoutChips(ctx, route.branches, columns.branch - 48);
     const driverLines = wrapText(ctx, route.driverIds.join(" + ") || "Chưa chọn tài xế", columns.driver - 36, "500 28px Inter, system-ui, sans-serif");
+    const loaderLines = layoutChips(ctx, route.loaders || [], columns.loader - 40);
     const vehicleLines = wrapVehicleText(ctx, route.vehicleId || "Chưa chọn xe", columns.vehicle - 36, "900 24px Inter, system-ui, sans-serif");
     const contentHeight = Math.max(
       112,
       branchLines.height + 40,
       driverLines.length * 34 + 42,
+      loaderLines.height ? loaderLines.height + 40 : 0,
       vehicleLines.length * 30 + 42
     );
-    return { route, index, branchLines, driverLines, vehicleLines, height: contentHeight };
+    return { route, index, branchLines, driverLines, loaderLines, vehicleLines, height: contentHeight };
   });
 
   const headerHeight = 150;
@@ -1305,8 +1588,8 @@ function createScheduleImageBlob({ routes, dateLabel, routeCount, warehouseName 
 }
 
 function drawTableHead(ctx, x, y, columns, height, palette) {
-  const labels = ["Tuyến", "Chi nhánh", "Tài xế", "Xe"];
-  const widths = [columns.route, columns.branch, columns.driver, columns.vehicle];
+  const labels = ["Tuyến", "Chi nhánh", "Tài xế", "Lên hàng", "Xe"];
+  const widths = [columns.route, columns.branch, columns.driver, columns.loader, columns.vehicle];
   ctx.fillStyle = "#f4efe5";
   ctx.fillRect(x, y, widths.reduce((sum, width) => sum + width, 0), height);
   ctx.font = "900 20px Inter, system-ui, sans-serif";
@@ -1321,7 +1604,7 @@ function drawTableHead(ctx, x, y, columns, height, palette) {
 }
 
 function drawScheduleRow(ctx, x, y, columns, layout, palette) {
-  const widths = [columns.route, columns.branch, columns.driver, columns.vehicle];
+  const widths = [columns.route, columns.branch, columns.driver, columns.loader, columns.vehicle];
   const totalWidth = widths.reduce((sum, width) => sum + width, 0);
   ctx.fillStyle = layout.index % 2 ? "#fffdf8" : palette.white;
   ctx.fillRect(x, y, totalWidth, layout.height);
@@ -1343,21 +1626,46 @@ function drawScheduleRow(ctx, x, y, columns, layout, palette) {
 
   drawChips(ctx, layout.branchLines.lines, x + columns.route + 24, y + 28, palette);
   drawWrappedCell(ctx, layout.driverLines, x + columns.route + columns.branch + 18, y + 44, "500 28px Inter, system-ui, sans-serif", palette.ink);
-  drawWrappedCell(ctx, layout.vehicleLines, x + columns.route + columns.branch + columns.driver + 18, y + 42, "900 24px Inter, system-ui, sans-serif", palette.primaryStrong, 30);
+  if (layout.loaderLines.lines.length) {
+    drawChips(
+      ctx,
+      layout.loaderLines.lines,
+      x + columns.route + columns.branch + columns.driver + 20,
+      y + 28,
+      palette,
+      {
+        fill: palette.loaderBg,
+        stroke: palette.loaderBorder,
+        text: palette.primaryStrong
+      }
+    );
+  }
+  drawWrappedCell(
+    ctx,
+    layout.vehicleLines,
+    x + columns.route + columns.branch + columns.driver + columns.loader + 18,
+    y + 42,
+    "900 24px Inter, system-ui, sans-serif",
+    palette.primaryStrong,
+    30
+  );
 }
 
-function drawChips(ctx, lines, x, y, palette) {
+function drawChips(ctx, lines, x, y, palette, colors = {}) {
+  const fill = colors.fill || palette.card;
+  const stroke = colors.stroke || palette.line;
+  const text = colors.text || palette.ink;
   let cursorY = y;
   lines.forEach((line) => {
     let cursorX = x;
     line.forEach((chip) => {
       roundRect(ctx, cursorX, cursorY, chip.width, 42, 999);
-      ctx.fillStyle = palette.card;
+      ctx.fillStyle = fill;
       ctx.fill();
-      ctx.strokeStyle = palette.line;
+      ctx.strokeStyle = stroke;
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = palette.ink;
+      ctx.fillStyle = text;
       ctx.font = "800 25px Inter, system-ui, sans-serif";
       ctx.fillText(chip.label, cursorX + 20, cursorY + 28);
       cursorX += chip.width + 12;
